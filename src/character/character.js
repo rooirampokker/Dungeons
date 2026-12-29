@@ -1,5 +1,5 @@
 import { SLOTS, SLOTS_BY_ID, fitsSlot } from './items.js';
-import { POOLS, STATS, statTotals } from './stats.js';
+import { POOLS, STATS, capPools, statTotals } from './stats.js';
 
 /**
  * The hero as a character: their own stats, how full their pools are, what they wear and what they carry. It's
@@ -9,6 +9,7 @@ import { POOLS, STATS, statTotals } from './stats.js';
  * swaps whatever is in the two places, and is allowed only when both items fit where they end up.
  *
  * @typedef {import('./items.js').ItemDef} ItemDef
+ * @typedef {import('./stats.js').Modifier} Modifier
  *
  * @typedef {object} CharacterData              src/data/character.json
  * @property {string} name
@@ -24,6 +25,7 @@ import { POOLS, STATS, statTotals } from './stats.js';
  * @property {Object<string, number>} pools     How much of each pool is left.
  * @property {Object<string, ItemDef|null>} equipment  Slot id → item worn there.
  * @property {(ItemDef|null)[]} inventory       One entry per cell.
+ * @property {Modifier[]} modifiers             Curses, blessings and the like (see addModifier in stats.js).
  *
  * @typedef {{kind: 'inventory', index: number}|{kind: 'equipment', slot: string}} Place
  */
@@ -52,7 +54,7 @@ export function createCharacter(data, catalogue) {
     if (carried.length > data.inventorySize) throw new Error(`Character "${data.name}": carries more than fits`);
     const inventory = Array.from({ length: data.inventorySize }, (_, index) => carried[index] ?? null);
 
-    const character = { name: data.name, base, pools: {}, equipment, inventory };
+    const character = { name: data.name, base, pools: {}, equipment, inventory, modifiers: [] };
     // Start with every pool full.
     const totals = statTotals(character);
     for (const pool of POOLS) character.pools[pool.id] = totals[pool.id].total;
@@ -95,8 +97,8 @@ export function canMove(character, from, to) {
 }
 
 /**
- * Moves the item at `from` to `to`, swapping it with anything already there. Pools follow any change to their
- * maximum: a bigger maximum adds the difference, a smaller one takes it away, never going below 0.
+ * Moves the item at `from` to `to`, swapping it with anything already there. What's left in the pools stays as it
+ * is, unless a maximum drops below it (see capPools in stats.js).
  * @param {Character} character
  * @param {Place} from
  * @param {Place} to
@@ -104,16 +106,11 @@ export function canMove(character, from, to) {
  */
 export function moveItem(character, from, to) {
     if (!canMove(character, from, to)) return false;
-    const before = statTotals(character);
     const item = itemAt(character, from);
     const other = itemAt(character, to);
     put(character, to, item);
     put(character, from, other);
-    const after = statTotals(character);
-    for (const pool of POOLS) {
-        const change = after[pool.id].total - before[pool.id].total;
-        character.pools[pool.id] = Math.max(0, Math.min(after[pool.id].total, character.pools[pool.id] + change));
-    }
+    capPools(character);
     return true;
 }
 

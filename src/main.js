@@ -1,7 +1,10 @@
 import $ from 'jquery';
 import { createCharacter } from './character/character.js';
 import { createItemCatalogue } from './character/items.js';
+import { createCreatureCatalogue } from './creatures/creatures.js';
+import { findSpawnProblems } from './creatures/spawns.js';
 import characterData from './data/character.json';
+import creatureData from './data/creatures.json';
 import itemData from './data/items.json';
 import sprites from './data/sprites.json';
 import dundjinni from './data/tilesets/dundjinni.json';
@@ -51,6 +54,10 @@ $(() => {
     });
     onKey('KeyI', () => sidebar.toggle());
 
+    const creatures = createCreatureCatalogue(creatureData);
+    const spawnProblems = findSpawnProblems(creatures, tilesets);
+    if (spawnProblems.length) throw new Error(`The creatures' spawn rules are invalid:\n  ${spawnProblems.join('\n  ')}`);
+
     async function generate() {
         const settings = readSettings();
         const tileset = selectedTileset();
@@ -62,7 +69,7 @@ $(() => {
         });
         world = createWorld(dungeon, tileset, { sight: settings.sight * tileset.subGrid });
         if (process.env.NODE_ENV !== 'production') {
-            window.game = { world, renderer, tileset, character, sidebar }; // for poking around in the browser console
+            window.game = { world, renderer, tileset, character, sidebar, creatures }; // for poking around in the browser console
         }
         showSummary(dungeon);
         await show();
