@@ -68,7 +68,11 @@ The only tools are webpack for bundling and jQuery for the page. Tests use `node
 
 Move with **WASD** or the **arrow keys**; **Q**, **E**, **Z** and **C** move diagonally. Leave **Seed** empty for a
 random dungeon, or type any word or number to get the same dungeon every time. **Tiles** switches tile set and
-builds a new dungeon with it.
+builds a new dungeon with it. The line under the settings gives the dungeon's seed and size, how many large chambers
+and creatures it has, and how much of it can be reached.
+
+A tile set has creatures only if there are spawn rules for it (see **Spawn rules** under
+[Extending it](#extending-it)). They don't move, and the hero can walk through them.
 
 **Fog of war** comes in two layers, and both use the same circle around the hero:
 
@@ -81,8 +85,10 @@ So the map shows three things:
 * where they've been, dimmed;
 * what they haven't found yet, black.
 
-**Sight** sets the circle's radius, from 1 to 4 tiles; the default is 2. Untick **Fog of war** to see the whole map.
-Sight isn't blocked by walls yet (see [Extending it](#extending-it)).
+A creature shows only while it's in the hero's sight, not in the dimmed places they've been.
+
+**Sight** sets the circle's radius, from 1 to 4 tiles; the default is 1. Untick **Fog of war** to see the whole map
+and every creature on it. Walls don't block sight (see [Extending it](#extending-it)).
 
 The **Hero** tab on the right-hand edge of the map, or the **I** key, slides out the hero's sidebar. On narrow
 screens it slides over the map; otherwise the map shrinks to make room. The sidebar shows:
@@ -119,7 +125,7 @@ src/
   core/                 Directions and mirroring, and the seeded random number generator
   tileset/              Loads and checks tileset data, and indexes tiles for fast lookup
   generation/           Builds a Dungeon: start tile, rooms, corridors, overlays, reachability
-  world/                Game state: the walk grid, entities (the hero), movement and the fog of war
+  world/                Game state: the walk grid, entities (the hero and the creatures), movement and the fog of war
   character/            The hero as a character: stats, health and mana, equipment slots, items and the inventory
   creatures/            The creatures' starting numbers, single creatures made from them, and the spawn rolls
   render/               Canvas renderer: drawing layers, animation, image loading
@@ -338,8 +344,6 @@ Extending it
   that, make `Fog.look()` cast rays from the hero and stop each ray at a wall. A walk map records movement, not
   sight, so the walls will need marking in the tile data. The drawn tile sets can work them out from their floor
   outlines, as they do the walk maps.
-* **Hidden creatures.** `world.fog.isVisible(x, y)` says whether the hero can see a cell now, so the renderer can
-  skip creatures out of sight.
 * **Creatures.** Add them to `creatures` in `src/data/creatures.json`:
 
   ```jsonc
@@ -379,8 +383,8 @@ Extending it
   `rollSpawns(dungeon, catalogue, tileset)` in `creatures/spawns.js` returns what spawns where, as a list of
   `{ creature, row, col }`. The catalogue is the checked contents of `creatures.json`, created once in `main.js`,
   where it's called `creatures`. The same dungeon and rules always give the same spawns, and changing one creature's
-  rule doesn't move the others. Several creatures can spawn on one tile, and some spawn on tiles the hero can't reach;
-  `dungeon.isReachable(row, col)` can filter those out.
+  rule doesn't change which tiles the others spawn on. Several creatures can spawn on one tile, and some spawn on tiles
+  the hero can't reach.
 * **Creatures in play.** `spawnCreature(catalogue, id, overrides)` in `creatures/creatures.js` makes one creature with
   its own copy of the numbers and full pools. Overrides replace the starting numbers for that creature only, and can
   set `name`, `palette`, `pools` and `stats`:
@@ -390,12 +394,23 @@ Extending it
   ```
 
   To change its numbers afterwards, see **Using the stats** below.
-* **Creatures on the map.** The game doesn't put creatures in the dungeon: nothing calls `rollSpawns` or
-  `spawnCreature` outside the tests, and no creature is drawn, moves or fights. The world does keep a list of
-  `entities`, of which the hero is the only one, and other entities can use `moveEntity` and the same `WalkGrid` for
-  pathfinding. The renderer draws and animates any entity, but `main.js` doesn't load the creatures' pictures;
-  `spritePath()` in `creatures/creatures.js` gives the path of each. Every sprite is scaled to fit one walk cell, so a
-  creature that should look bigger needs a change to `drawEntities` in `render/layers.js`.
+* **Creatures on the map.** `createWorld(dungeon, tileset, { sight, creatures })` in `world/world.js` takes the
+  catalogue as `creatures` and passes it to `placeCreatures()` in `world/placement.js`. That puts every spawn, reachable
+  or not, on a random free walk cell of its tile: one that can be stood on and has neither the hero nor another creature
+  on it. A spawn whose tile has no free cell is skipped. The same dungeon and rules always give the same places.
+
+  `world.entities` lists the hero first, then the creatures. A creature's entity has the `kind` `'creature'`, and its
+  `creature` is what `spawnCreature` returned, so pass `entity.creature` to the calls under **Using the stats**.
+  `world/entities.js` answers questions about entities:
+
+  * `entityAt(world, x, y)` finds who is on a walk cell.
+  * `isSeen(world, entity, fog)` says whether the player sees an entity, with the fog of war on or off.
+  * `entitiesToDraw(world, fog)` lists the entities the renderer draws, the hero last so that they're on top.
+
+  Any entity can use `moveEntity` and the same `WalkGrid` for pathfinding, but neither checks whether someone is already
+  on a cell. `main.js` loads the `small` picture of each creature in the dungeon, from the path `spritePath()` in
+  `creatures/creatures.js` gives. Every sprite is scaled to fit one walk cell, so a creature that should look bigger
+  needs a change to `drawEntities` in `render/layers.js`.
 * **Combat and other rules.** Keep them in plain modules alongside `world/`, with no page code, so they can be tested
   like the rest. Use the seeded random number generator for dice rolls so results stay reproducible.
 * **Items.** Add them to `src/data/items.json`:

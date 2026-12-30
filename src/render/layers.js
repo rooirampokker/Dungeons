@@ -1,3 +1,4 @@
+import { entitiesToDraw } from '../world/entities.js';
 import { EDGE } from '../world/fog.js';
 
 /**
@@ -15,7 +16,7 @@ import { EDGE } from '../world/fog.js';
  * @property {Map<string, HTMLImageElement|null>} sprites  Sprite images by sprite id.
  * @property {number} tileSize                             Tile size on screen, in CSS pixels.
  * @property {boolean} debug
- * @property {boolean} fog                                 Draw the fog of war.
+ * @property {boolean} fog                                 Draw the fog of war, and hide creatures out of sight.
  *
  * @typedef {{x: number, y: number, width: number, height: number}} Box
  *
@@ -121,7 +122,7 @@ export function drawDebug(ctx, view, scene) {
 /** @type {Layer} */
 export function drawEntities(ctx, view, scene) {
     const cell = view.cellSize;
-    for (const entity of scene.world.entities) {
+    for (const entity of entitiesToDraw(scene.world, scene.fog)) {
         const { x, y } = view.entityPosition(entity);
         const sprite = scene.sprites.get(entity.sprite);
         if (!sprite) {
