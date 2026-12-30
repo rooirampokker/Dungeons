@@ -1,7 +1,10 @@
 import $ from 'jquery';
 import { createCharacter } from './character/character.js';
 import { createItemCatalogue } from './character/items.js';
+import { createCreatureCatalogue, spritePath } from './creatures/creatures.js';
+import { findSpawnProblems } from './creatures/spawns.js';
 import characterData from './data/character.json';
+import creatureData from './data/creatures.json';
 import itemData from './data/items.json';
 import sprites from './data/sprites.json';
 import dundjinni from './data/tilesets/dundjinni.json';
@@ -14,15 +17,17 @@ import { loadImages } from './render/images.js';
 import { Renderer } from './render/renderer.js';
 import { createTileset } from './tileset/tileset.js';
 import { readSettings, setUpTileSizes, setUpTilesets, showDebugLegend, showSummary } from './ui/controls.js';
-import { onDirectionKey, onKey } from './ui/keyboard.js';
+import { onDirectionKey, onKey, onWaitKey } from './ui/keyboard.js';
 import { setUpSidebar } from './ui/sidebar.js';
-import { createWorld, moveEntity } from './world/world.js';
+import { endTurn, stepHero } from './world/turns.js';
+import { createWorld } from './world/world.js';
 
 /**
  * Entry point: connects the page's controls to generation, the game world and the renderer.
  *
  * @typedef {import('./world/world.js').World} World
  * @typedef {import('./tileset/tileset.js').Tileset} Tileset
+ * @typedef {import('./creatures/creatures.js').CreatureCatalogue} CreatureCatalogue
  */
 
 /** Tilesets in the order the picker lists them; the first is the default. */
@@ -51,6 +56,10 @@ $(() => {
     });
     onKey('KeyI', () => sidebar.toggle());
 
+    const creatures = createCreatureCatalogue(creatureData);
+    const spawnProblems = findSpawnProblems(creatures, tilesets);
+    if (spawnProblems.length) throw new Error(`The creatures' spawn rules are invalid:\n  ${spawnProblems.join('\n  ')}`);
+
     async function generate() {
         const settings = readSettings();
         const tileset = selectedTileset();
@@ -60,11 +69,11 @@ $(() => {
             seed: settings.seed,
             rooms: { enabled: settings.rooms },
         });
-        world = createWorld(dungeon, tileset, { sight: settings.sight * tileset.subGrid });
+        world = createWorld(dungeon, tileset, { sight: settings.sight * tileset.subGrid, creatures, character });
         if (process.env.NODE_ENV !== 'production') {
-            window.game = { world, renderer, tileset, character, sidebar }; // for poking around in the browser console
+            window.game = { world, renderer, tileset, character, sidebar, creatures }; // for poking around in the browser console
         }
-        showSummary(dungeon);
+        showSummary(world);
         await show();
         renderer.follow(world.hero, { centre: true });
         $viewport.trigger('focus');
@@ -74,7 +83,7 @@ $(() => {
     async function show() {
         const request = ++showRequest;
         const { tileSize } = readSettings();
-        const images = await loadSceneImages(world.tileset, tileSize, world);
+        const images = await loadSceneImages(world.tileset, tileSize, world, creatures);
         if (request !== showRequest) return; // a newer request has started
         const { debug, fog } = readSettings(); // may have been toggled while the images loaded
         renderer.show({ world, images: images.tiles, sprites: images.sprites, tileSize, debug, fog });
@@ -106,15 +115,21 @@ $(() => {
         $viewport.trigger('focus'); // so the arrow keys move the hero rather than change the setting
     });
 
+    /** Keys do nothing until everyone has finished moving, nor while a new dungeon isn't on screen yet. */
+    const isHerosTurn = () => world !== null && renderer.scene?.world === world && !renderer.isAnimating();
+
     onDirectionKey((direction) => {
-        if (!world || renderer.isAnimating(world.hero)) return;
-        const from = { x: world.hero.x, y: world.hero.y };
-        if (moveEntity(world, world.hero, direction)) {
-            renderer.animateMove(world.hero, from);
+        if (!isHerosTurn()) return;
+        const moves = stepHero(world, direction);
+        if (moves.length) {
+            renderer.animateMoves(moves);
             renderer.follow(world.hero);
         } else {
             renderer.animateBump(world.hero, direction);
         }
+    });
+    onWaitKey(() => {
+        if (isHerosTurn()) renderer.animateMoves(endTurn(world));
     });
 
     setUpTilesets(tilesets);
@@ -126,8 +141,9 @@ $(() => {
  * @param {Tileset} tileset
  * @param {number} tileSize
  * @param {World} world
+ * @param {CreatureCatalogue} catalogue
  */
-async function loadSceneImages(tileset, tileSize, world) {
+async function loadSceneImages(tileset, tileSize, world, catalogue) {
     const folder = tileset.resolutions[tileSize];
     const files = new Set();
     for (const cell of world.dungeon) {
@@ -135,7 +151,15 @@ async function loadSceneImages(tileset, tileSize, world) {
         for (const decoration of cell.decorations) files.add(decoration.overlay.image);
     }
     const tileUrls = Object.fromEntries([...files].map((file) => [file, folder + file]));
+    // Only the pictures of creatures that are in this dungeon.
+    const creatureUrls = {};
+    for (const { sprite, creature } of world.entities) {
+        if (creature) creatureUrls[sprite] = spritePath(catalogue, creature, 'small');
+    }
     // A tileset can bring its own sprites, such as a hero who suits it.
-    const [tiles, spriteImages] = await Promise.all([loadImages(tileUrls), loadImages({ ...sprites, ...tileset.sprites })]);
+    const [tiles, spriteImages] = await Promise.all([
+        loadImages(tileUrls),
+        loadImages({ ...sprites, ...tileset.sprites, ...creatureUrls }),
+    ]);
     return { tiles, sprites: spriteImages };
 }

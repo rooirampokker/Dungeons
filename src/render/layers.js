@@ -1,3 +1,4 @@
+import { entitiesToDraw, isSeen } from '../world/entities.js';
 import { EDGE } from '../world/fog.js';
 
 /**
@@ -6,6 +7,7 @@ import { EDGE } from '../world/fog.js';
  *
  * @typedef {import('../world/world.js').World} World
  * @typedef {import('../world/world.js').Entity} Entity
+ * @typedef {import('../world/turns.js').Move} Move
  * @typedef {import('../generation/dungeon.js').Cell} Cell
  * @typedef {import('../core/directions.js').Orientation} Orientation
  *
@@ -15,7 +17,7 @@ import { EDGE } from '../world/fog.js';
  * @property {Map<string, HTMLImageElement|null>} sprites  Sprite images by sprite id.
  * @property {number} tileSize                             Tile size on screen, in CSS pixels.
  * @property {boolean} debug
- * @property {boolean} fog                                 Draw the fog of war.
+ * @property {boolean} fog                                 Draw the fog of war, and hide creatures out of sight.
  *
  * @typedef {{x: number, y: number, width: number, height: number}} Box
  *
@@ -27,6 +29,10 @@ import { EDGE } from '../world/fog.js';
  * @property {number} lastCol
  * @property {number} firstRow
  * @property {number} lastRow
+ * @property {number} firstX               The same in walk cells, those partly on screen included.
+ * @property {number} lastX
+ * @property {number} firstY
+ * @property {number} lastY
  * @property {(x: number, y: number, width: number, height: number) => Box} rect
  *           Converts a box in map pixels to canvas pixels, rounded so neighbouring tiles meet without seams.
  * @property {(entity: Entity) => {x: number, y: number}} entityPosition  Animated position, in walk cells.
@@ -121,8 +127,9 @@ export function drawDebug(ctx, view, scene) {
 /** @type {Layer} */
 export function drawEntities(ctx, view, scene) {
     const cell = view.cellSize;
-    for (const entity of scene.world.entities) {
+    for (const entity of entitiesToDraw(scene.world, scene.fog, view.entityPosition)) {
         const { x, y } = view.entityPosition(entity);
+        if (isOffScreen(view, x, y)) continue;
         const sprite = scene.sprites.get(entity.sprite);
         if (!sprite) {
             const box = view.rect(x * cell, y * cell, cell, cell);
@@ -137,6 +144,18 @@ export function drawEntities(ctx, view, scene) {
         const box = view.rect(x * cell + (cell - width) / 2, y * cell + (cell - height) / 2, width, height);
         ctx.drawImage(sprite, box.x, box.y, box.width, box.height);
     }
+}
+
+/**
+ * Whether the player sees a move being made, so that it's worth playing: the hero's always, and a creature's if it
+ * starts or ends on screen and in sight.
+ * @param {View} view
+ * @param {Pick<Scene, 'world'|'fog'>} scene
+ * @param {Move} move
+ */
+export function isWatched(view, { world, fog }, { entity, from, to }) {
+    if (entity === world.hero) return true;
+    return [from, to].some((cell) => isSeen(world, entity, fog, cell) && !isOffScreen(view, cell.x, cell.y));
 }
 
 /**
@@ -213,6 +232,11 @@ function forEachVisibleCell(view, world, draw) {
             if (cell) draw(cell);
         }
     }
+}
+
+/** Whether no part of a walk cell is on screen. The cell can be a position between two, for someone gliding. */
+function isOffScreen({ firstX, lastX, firstY, lastY }, x, y) {
+    return x <= firstX - 1 || x >= lastX + 1 || y <= firstY - 1 || y >= lastY + 1;
 }
 
 /** @returns {Box} */
