@@ -68,7 +68,23 @@ The only tools are webpack for bundling and jQuery for the page. Tests use `node
 
 Move with **WASD** or the **arrow keys**; **Q**, **E**, **Z** and **C** move diagonally. Leave **Seed** empty for a
 random dungeon, or type any word or number to get the same dungeon every time. **Tiles** switches tile set and
-builds a new dungeon with it.
+builds a new dungeon with it. The line under the settings gives the dungeon's seed and size, how many large chambers
+and creatures it has, and how much of it can be reached.
+
+A tile set has creatures only if there are spawn rules for it (see **Spawn rules** under
+[Extending it](#extending-it)). They wander about at random, and there's no combat.
+
+The game goes in turns. The hero takes their steps, one for each key press, then every creature in the dungeon takes its
+turn, and then it's the hero's turn again. A step is one walk cell; holding the key keeps stepping. Speed is the number
+of steps in a turn, and the creatures with the highest Initiative go first. With a Speed of 1, the hero takes one step
+and then the creatures move; wearing the boots of haste from the starting kit raises it. Nobody can walk through anybody
+else. Walking into a wall or a creature uses no step, and the creatures don't move. [Movement](#movement) has the rules
+in full.
+
+**Space** waits: it ends the hero's turn, whatever steps are left, and the creatures move. Holding it down waits only
+once. It doesn't scroll the map or press a button or checkbox you've clicked, but it does work one you've reached with
+Tab. The creatures you can see move one after another, and the movement keys and Space do nothing until they've
+finished.
 
 **Fog of war** comes in two layers, and both use the same circle around the hero:
 
@@ -81,8 +97,10 @@ So the map shows three things:
 * where they've been, dimmed;
 * what they haven't found yet, black.
 
-**Sight** sets the circle's radius, from 1 to 4 tiles; the default is 2. Untick **Fog of war** to see the whole map.
-Sight isn't blocked by walls yet (see [Extending it](#extending-it)).
+A creature shows only while it's in the hero's sight, not in the dimmed places they've been.
+
+**Sight** sets the circle's radius, from 1 to 4 tiles; the default is 1. Untick **Fog of war** to see the whole map
+and every creature on it. Walls don't block sight (see [Extending it](#extending-it)).
 
 The **Hero** tab on the right-hand edge of the map, or the **I** key, slides out the hero's sidebar. On narrow
 screens it slides over the map; otherwise the map shrinks to make room. The sidebar shows:
@@ -90,21 +108,21 @@ screens it slides over the map; otherwise the map shrinks to make room. The side
 * health and mana as red and blue bars, with the numbers underneath;
 * a paper doll, with a slot for each thing the hero can wear: head, neck, body, hands, feet, two rings, a main hand
   and an off hand;
-* the hero's stats (strength, dexterity, intelligence, speed and armour), and what their worn items and any modifiers
-  add;
+* the hero's stats (strength, dexterity, intelligence, speed, initiative and armour), and what their worn items and any
+  modifiers add;
 * the inventory.
 
 Drag an item from the inventory onto a slot that takes it to wear it; every place it could go lights up while you
 drag. Drag it back to take it off. Double-clicking also puts things on and takes them off. The hero keeps everything
-when a new dungeon is generated. The sidebar is a framework for now: the stats don't affect play yet, and the starting
-kit in `src/data/character.json` is there to try things out. The browser remembers whether the sidebar was open.
+when a new dungeon is generated. Of the hero's stats, only Speed affects play, and the starting kit in
+`src/data/character.json` is there to try things out. The browser remembers whether the sidebar was open.
 
 **Debug grid** shows what still needs work:
 
 * red: tiles without a walk map yet, which the hero can't enter;
 * dark: tiles that can't be reached from the start;
 * orange outline: tiles that don't fit their neighbours (this shouldn't happen);
-* green dots: every cell the hero can stand on.
+* green dots: every walk cell that can be stood on, whoever is on it.
 
 In a development build (`npm run watch`), `window.game` holds the current world, renderer, tileset, character,
 sidebar and creature catalogue for poking around in the browser console.
@@ -119,7 +137,7 @@ src/
   core/                 Directions and mirroring, and the seeded random number generator
   tileset/              Loads and checks tileset data, and indexes tiles for fast lookup
   generation/           Builds a Dungeon: start tile, rooms, corridors, overlays, reachability
-  world/                Game state: the walk grid, entities (the hero), movement and the fog of war
+  world/                Game state: the walk grid, entities (hero and creatures), movement, turns and the fog of war
   character/            The hero as a character: stats, health and mana, equipment slots, items and the inventory
   creatures/            The creatures' starting numbers, single creatures made from them, and the spawn rolls
   render/               Canvas renderer: drawing layers, animation, image loading
@@ -151,19 +169,37 @@ which PhpStorm understands.
    most one fixed overlay on tiles that don't. Overlays that block the way close the walk cells under them.
 6. If less than half the map can be reached from the start, the layout is thrown away and another is tried.
 
-Everything random goes through one seeded generator, so the same seed and settings always produce the same dungeon.
+Everything random in these steps goes through one seeded generator, so the same seed and settings always produce the
+same dungeon.
 
 ### Movement
 
 Each tile is split into a 6 × 6 grid of walk cells. A tile's `walk` map lists, for each cell, the directions you can
 move from it. When the dungeon is built, every tile's walk map is mirrored to match how the tile is drawn and copied
 into one `WalkGrid` for the whole dungeon. A move is allowed when the current cell permits it and the target cell can
-be stood on.
+be stood on and has nobody on it.
+
+A round is the hero's turn followed by every creature's. Its rules are in `world/turns.js`. `stepHero(world, direction)`
+takes one step for the hero and, if it was their last, gives every creature its turn. `endTurn(world)` ends the hero's
+turn early, which is what Space does. Both change the world at once and return the moves made, in order, as a list of
+`{ entity, from, to }`. `world.turn` holds the number of the round and how many steps the hero has taken in it.
+
+* **Speed.** `speedOf(entity)` gives the steps in a turn, from the stat's total. Fractions are rounded down, and 0 or
+  less means no steps: such a hero can only wait. The hero's steps are counted against their Speed at each key press. If
+  it has dropped to what they've already taken, their turn is over, and the creatures move before the hero's next step.
+* **Initiative.** Creatures act in order of `initiativeOf(entity)`, highest total first, and in the order they were
+  placed if it's the same. The hero always goes before them, whatever their own Initiative.
+* **Wandering.** Each of a creature's steps goes in a random direction out of those it can move in, and it stays put if
+  there are none. The dice come from the dungeon's seed, the creature's id and the round, so the same dungeon, stats and
+  key presses always give the same moves.
+
+`Renderer.animateMoves(moves)` then plays the moves one after another. `isWatched` in `render/layers.js` picks out the
+ones the player sees: the hero's, and any creature's that starts or ends on screen and in sight. The rest take no time.
 
 ### Fog of war
 
-`world/fog.js` keeps the fog at the same walk-cell resolution: for each cell, how clearly the hero has seen it, from
-0 (never) to 255. The hero looks around from where they spawn and after every move. That marks every cell within
+`world/fog.js` keeps the fog at the same walk-cell resolution: for each cell, how clearly the hero has seen it, from 0
+(never) to 255. The hero looks around from where they spawn and after every step they take. That marks every cell within
 the sight radius, fading out over the last two cells so the fog's edges can be drawn soft. Nothing is ever unmarked.
 
 The renderer draws the fog as the top two layers in `render/layers.js`:
@@ -338,14 +374,12 @@ Extending it
   that, make `Fog.look()` cast rays from the hero and stop each ray at a wall. A walk map records movement, not
   sight, so the walls will need marking in the tile data. The drawn tile sets can work them out from their floor
   outlines, as they do the walk maps.
-* **Hidden creatures.** `world.fog.isVisible(x, y)` says whether the hero can see a cell now, so the renderer can
-  skip creatures out of sight.
 * **Creatures.** Add them to `creatures` in `src/data/creatures.json`:
 
   ```jsonc
   { "id": "mummy", "name": "Mummy", "sprite": "Mummy.png",
     "pools": { "health": 30 },                                // only what differs from the defaults
-    "stats": { "strength": 7, "speed": 3 },
+    "stats": { "strength": 7, "speed": 2, "initiative": 3 },  // two steps a turn, after creatures with more initiative
     "spawn": {
       "gormenghast": { "tile": "tower-s", "chance": 25 },     // tile set id: where it spawns, and how often in percent
       "manor": { "tile": "cellar-stairs", "chance": 100 }
@@ -379,8 +413,8 @@ Extending it
   `rollSpawns(dungeon, catalogue, tileset)` in `creatures/spawns.js` returns what spawns where, as a list of
   `{ creature, row, col }`. The catalogue is the checked contents of `creatures.json`, created once in `main.js`,
   where it's called `creatures`. The same dungeon and rules always give the same spawns, and changing one creature's
-  rule doesn't move the others. Several creatures can spawn on one tile, and some spawn on tiles the hero can't reach;
-  `dungeon.isReachable(row, col)` can filter those out.
+  rule doesn't change which tiles the others spawn on. Several creatures can spawn on one tile, and some spawn on tiles
+  the hero can't reach.
 * **Creatures in play.** `spawnCreature(catalogue, id, overrides)` in `creatures/creatures.js` makes one creature with
   its own copy of the numbers and full pools. Overrides replace the starting numbers for that creature only, and can
   set `name`, `palette`, `pools` and `stats`:
@@ -390,14 +424,30 @@ Extending it
   ```
 
   To change its numbers afterwards, see **Using the stats** below.
-* **Creatures on the map.** The game doesn't put creatures in the dungeon: nothing calls `rollSpawns` or
-  `spawnCreature` outside the tests, and no creature is drawn, moves or fights. The world does keep a list of
-  `entities`, of which the hero is the only one, and other entities can use `moveEntity` and the same `WalkGrid` for
-  pathfinding. The renderer draws and animates any entity, but `main.js` doesn't load the creatures' pictures;
-  `spritePath()` in `creatures/creatures.js` gives the path of each. Every sprite is scaled to fit one walk cell, so a
-  creature that should look bigger needs a change to `drawEntities` in `render/layers.js`.
+* **Creatures on the map.** `createWorld(dungeon, tileset, { sight, creatures, character })` in `world/world.js` takes
+  the catalogue as `creatures` and passes it to `placeCreatures()` in `world/placement.js`. That puts every spawn,
+  reachable or not, on a random free walk cell of its tile: one that can be stood on and has neither the hero nor
+  another creature on it. A spawn whose tile has no free cell is skipped. The same dungeon and rules always give the
+  same places.
+
+  `world.entities` lists the hero first, then the creatures. A creature's entity has the `kind` `'creature'`, and its
+  `creature` is what `spawnCreature` returned, so pass `entity.creature` to the calls under **Using the stats**.
+  The hero's entity holds the `character` given to `createWorld` as `entity.character`; without one, the hero takes one
+  step a turn. `world/entities.js` answers questions about entities:
+
+  * `entityAt(world, x, y)` finds who is on a walk cell.
+  * `isSeen(world, entity, fog)` says whether the player sees an entity, with the fog of war on or off.
+  * `entitiesToDraw(world, fog)` lists the entities the player sees, the hero last so that they're drawn on top.
+
+  In `world/world.js`, `canStep(world, entity, direction)` says whether an entity can take a step, and `moveEntity`
+  takes it if so; neither checks whose turn it is. Any entity can use the same `WalkGrid` for pathfinding, but its
+  `canMove()` knows nothing of who is standing where. `main.js` loads the `small` picture of each creature in the
+  dungeon, from the path `spritePath()` in `creatures/creatures.js` gives. Every sprite is scaled to fit one walk cell,
+  so a creature that should look bigger needs a change to `drawEntities` in `render/layers.js`.
 * **Combat and other rules.** Keep them in plain modules alongside `world/`, with no page code, so they can be tested
-  like the rest. Use the seeded random number generator for dice rolls so results stay reproducible.
+  like the rest. Use the seeded random number generator for dice rolls so results stay reproducible. What a creature
+  does in its turn is `wander()` in `world/turns.js`, called by `endTurn()`. Another behaviour goes in its place there,
+  and returns the moves it made in the same way.
 * **Items.** Add them to `src/data/items.json`:
 
   ```jsonc
@@ -421,7 +471,7 @@ Extending it
   changePool(brute, 'health', -7);                                    // a hit; returns how much is left
   addModifier(brute, { id: 'curse', bonuses: { strength: -2 } });     // lasts until it's removed
   removeModifier(brute, 'curse');
-  setBase(brute, 'speed', 6);                                         // its own value, for good
+  setBase(brute, 'speed', 2);                                         // its own value, for good
   ```
 
   * `changePool` keeps a pool between 0 and its maximum. Use it for hits, healing, spells and potions.
@@ -433,6 +483,7 @@ Extending it
     10 health is added or removed. Taking an item worth 10 health off a hero at 60 of 60 leaves 50 of 50, and putting
     it back on gives 50 of 60, not 60.
 
-  The hero's character is created once in `main.js` and outlives each dungeon, so combat, speed or carrying limits can
-  read it from there. Call `sidebar.render()` after changing the character outside the sidebar. All moves of items go
-  through `moveItem()` in `character/character.js`, so rules such as two-handed weapons belong there.
+  The hero's character is created once in `main.js` and outlives each dungeon. Each world has it as
+  `world.hero.character`, so combat or carrying limits can read it from there, as turns do. Call `sidebar.render()`
+  after changing the character outside the sidebar. All moves of items go through `moveItem()` in
+  `character/character.js`, so rules such as two-handed weapons belong there.

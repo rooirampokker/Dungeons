@@ -6,7 +6,7 @@ import { DEFAULT_SIGHT } from '../world/world.js';
  * The settings form and the summary line. Everything that reads or writes the page's controls lives here.
  *
  * @typedef {import('../tileset/tileset.js').Tileset} Tileset
- * @typedef {import('../generation/dungeon.js').Dungeon} Dungeon
+ * @typedef {import('../world/world.js').World} World
  *
  * @typedef {object} Settings
  * @property {string} tileset   Tileset id.
@@ -65,11 +65,13 @@ export function readSettings() {
     };
 }
 
-/** @param {Dungeon} dungeon */
-export function showSummary(dungeon) {
+/** @param {World} world */
+export function showSummary({ dungeon, entities }) {
     const chambers = dungeon.rooms.length === 1 ? '1 large chamber' : `${dungeon.rooms.length} large chambers`;
+    const count = entities.filter((entity) => entity.kind === 'creature').length;
+    const creatures = count === 1 ? '1 creature' : `${count} creatures`;
     const reachable = Math.round(dungeon.stats.reachableRatio * 100);
-    $('#summary').text(`Seed ${dungeon.seed} · ${dungeon.cols} × ${dungeon.rows} tiles · ${chambers} · ${reachable}% reachable`);
+    $('#summary').text(`Seed ${dungeon.seed} · ${dungeon.cols} × ${dungeon.rows} tiles · ${chambers} · ${creatures} · ${reachable}% reachable`);
 }
 
 /** @param {boolean} debug */

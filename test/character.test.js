@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { canMove, createCharacter, equip, itemAt, moveItem, unequip } from '../src/character/character.js';
 import { SLOTS, createItemCatalogue, fitsSlot, isWearable } from '../src/character/items.js';
-import { BONUS_IDS, addModifier, changePool, removeModifier, setBase, statTotals } from '../src/character/stats.js';
+import { BONUS_IDS, STATS, addModifier, changePool, removeModifier, setBase, statTotals } from '../src/character/stats.js';
 
 const json = (file) => JSON.parse(readFileSync(new URL(`../src/data/${file}`, import.meta.url), 'utf8'));
 
@@ -164,6 +164,19 @@ describe('equip and unequip', () => {
         character.inventory[0] = catalogue.get('potion');
         assert.equal(unequip(character, 'mainHand'), false);
         assert.equal(unequip(character, 'head'), false); // nothing worn there
+    });
+});
+
+describe('what the sidebar says about a stat', () => {
+    const description = (id) => STATS.find((stat) => stat.id === id).description;
+
+    it('is that speed is the steps in a turn, not who acts sooner', () => {
+        assert.match(description('speed'), /\bsteps?\b.*\bturn\b/i);
+        assert.doesNotMatch(description('speed'), /sooner|first|more often/i);
+    });
+
+    it('is that initiative decides who acts first', () => {
+        assert.match(description('initiative'), /\bacts?\b.*\bfirst\b/i);
     });
 });
 

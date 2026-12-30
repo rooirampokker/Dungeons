@@ -41,7 +41,7 @@ describe('the creature catalogue', () => {
     it('fills in what a creature leaves out from the defaults, and anything they leave out with 0', () => {
         const zombie = catalogue().get('zombie');
         assert.deepEqual(zombie.pools, { health: 30, mana: 0 });
-        assert.deepEqual(zombie.stats, { strength: 7, dexterity: 0, intelligence: 0, speed: 4, armour: 0 });
+        assert.deepEqual(zombie.stats, { strength: 7, dexterity: 0, intelligence: 0, speed: 4, initiative: 0, armour: 0 });
         assert.equal(zombie.palette, 1);
         assert.equal(catalogue().get('lich').palette, 2);
     });
@@ -181,7 +181,7 @@ describe('a spawned creature', () => {
             name: 'Zombie',
             palette: 1,
             sprite: 'Zombie.png',
-            base: { health: 30, mana: 0, strength: 7, dexterity: 0, intelligence: 0, speed: 4, armour: 0 },
+            base: { health: 30, mana: 0, strength: 7, dexterity: 0, intelligence: 0, speed: 4, initiative: 0, armour: 0 },
             pools: { health: 30, mana: 0 },
             modifiers: [],
         });
