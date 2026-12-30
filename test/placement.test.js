@@ -142,12 +142,12 @@ describe('placing creatures', () => {
         assert.equal(creatures.get('c0').pools.health, 20);
     });
 
-    it('doesn\'t get in the hero\'s way', () => {
+    it('gets in the hero\'s way', () => {
         // The start tile leads east from the hero's cell; c0 and c1 fill the only other cells.
         const world = createWorld(row('a', variant('rock')), tiny, { creatures: catalogue('start', { count: 2 }) });
         assert.deepEqual(cellsOf(creaturesIn(world)).sort(), ['1,0', '1,1']);
-        assert.equal(moveEntity(world, world.hero, 'e'), true);
-        assert.deepEqual(cellsOf([world.hero]), ['1,0']);
+        assert.equal(moveEntity(world, world.hero, 'e'), false);
+        assert.deepEqual(cellsOf([world.hero]), ['0,0']);
     });
 
     for (const id of SHIPPED) {

@@ -1,6 +1,6 @@
 import $ from 'jquery';
 import { Animator } from './animator.js';
-import { drawDebug, drawEntities, drawOverlays, drawShroud, drawSight, drawTiles } from './layers.js';
+import { drawDebug, drawEntities, drawOverlays, drawShroud, drawSight, drawTiles, isWatched } from './layers.js';
 
 /**
  * Draws a scene on a canvas the size of the visible area, so map size doesn't affect memory or drawing time.
@@ -11,6 +11,7 @@ import { drawDebug, drawEntities, drawOverlays, drawShroud, drawSight, drawTiles
  * @typedef {import('./layers.js').Layer} Layer
  * @typedef {import('./layers.js').View} View
  * @typedef {import('../world/world.js').Entity} Entity
+ * @typedef {import('../world/turns.js').Move} Move
  * @typedef {import('../core/directions.js').Direction} Direction
  */
 
@@ -66,11 +67,14 @@ export class Renderer {
     }
 
     /**
-     * @param {Entity} entity
-     * @param {{x: number, y: number}} from  Position before the move.
+     * Plays moves that have been made, one after another. Those the player can't see take no time.
+     * @param {Move[]} moves
      */
-    animateMove(entity, from) {
-        this.animator.move(entity, from);
+    animateMoves(moves) {
+        if (!this.scene) return;
+        const now = performance.now();
+        const view = this.createView(now);
+        this.animator.play(moves.map((move) => ({ ...move, glides: isWatched(view, this.scene, move) })), now);
         this.requestRender();
     }
 
@@ -83,9 +87,9 @@ export class Renderer {
         this.requestRender();
     }
 
-    /** @param {Entity} entity */
-    isAnimating(entity) {
-        return this.animator.isBusy(entity);
+    /** Whether a move or a bump is still playing. */
+    isAnimating() {
+        return this.animator.isBusy();
     }
 
     /**
@@ -131,11 +135,12 @@ export class Renderer {
 
     draw() {
         if (!this.scene) return;
-        const view = this.createView(performance.now());
+        const now = performance.now();
+        const view = this.createView(now);
         this.ctx.setTransform(1, 0, 0, 1, 0, 0);
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         for (const layer of this.layers) layer(this.ctx, view, this.scene);
-        if (this.animator.hasActiveTracks()) this.requestRender();
+        if (this.animator.isBusy(now)) this.requestRender();
     }
 
     /**
@@ -150,17 +155,22 @@ export class Renderer {
         const width = this.canvas.width / this.pixelRatio;
         const height = this.canvas.height / this.pixelRatio;
         const ratio = this.pixelRatio;
+        const cellSize = tileSize / world.tileset.subGrid;
         const toX = (x) => Math.round((x - left) * ratio);
         const toY = (y) => Math.round((y - top) * ratio);
 
         return {
             tileSize,
-            cellSize: tileSize / world.tileset.subGrid,
+            cellSize,
             pixelRatio: ratio,
             firstCol: Math.max(0, Math.floor(left / tileSize)),
             lastCol: Math.min(world.dungeon.cols - 1, Math.floor((left + width) / tileSize)),
             firstRow: Math.max(0, Math.floor(top / tileSize)),
             lastRow: Math.min(world.dungeon.rows - 1, Math.floor((top + height) / tileSize)),
+            firstX: Math.floor(left / cellSize),
+            lastX: Math.floor((left + width) / cellSize),
+            firstY: Math.floor(top / cellSize),
+            lastY: Math.floor((top + height) / cellSize),
             rect: (x, y, w, h) => {
                 const x0 = toX(x);
                 const y0 = toY(y);
