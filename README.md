@@ -90,7 +90,8 @@ screens it slides over the map; otherwise the map shrinks to make room. The side
 * health and mana as red and blue bars, with the numbers underneath;
 * a paper doll, with a slot for each thing the hero can wear: head, neck, body, hands, feet, two rings, a main hand
   and an off hand;
-* the hero's stats (strength, dexterity, intelligence, speed and armour), and what their worn items add;
+* the hero's stats (strength, dexterity, intelligence, speed and armour), and what their worn items and any modifiers
+  add;
 * the inventory.
 
 Drag an item from the inventory onto a slot that takes it to wear it; every place it could go lights up while you
@@ -105,8 +106,8 @@ kit in `src/data/character.json` is there to try things out. The browser remembe
 * orange outline: tiles that don't fit their neighbours (this shouldn't happen);
 * green dots: every cell the hero can stand on.
 
-In a development build (`npm run watch`), `window.game` holds the current world, renderer, tileset, character and
-sidebar for poking around in the browser console.
+In a development build (`npm run watch`), `window.game` holds the current world, renderer, tileset, character,
+sidebar and creature catalogue for poking around in the browser console.
 
 How it's organised
 ------------------
@@ -120,15 +121,16 @@ src/
   generation/           Builds a Dungeon: start tile, rooms, corridors, overlays, reachability
   world/                Game state: the walk grid, entities (the hero), movement and the fog of war
   character/            The hero as a character: stats, health and mana, equipment slots, items and the inventory
+  creatures/            The creatures' starting numbers, single creatures made from them, and the spawn rolls
   render/               Canvas renderer: drawing layers, animation, image loading
   ui/                   jQuery code for the settings form, the keyboard and the hero sidebar
-  data/                 Tilesets, sprites, items and the hero's starting character as JSON
+  data/                 Tilesets, sprites, items, creatures and the hero's starting character as JSON
 scripts/tilesets/       Code that draws the Gormenghast, Starbase, Fairy Wood and Manor House tile sets (Node only, no dependencies)
 test/                   Tests for everything that doesn't need a browser
 ```
 
-`core/`, `tileset/`, `generation/`, `world/` and `character/` don't touch the page, so they run and are tested in Node.
-Only `render/`, `ui/` and `main.js` use the browser.
+`core/`, `tileset/`, `generation/`, `world/`, `character/` and `creatures/` don't touch the page, so they run and are
+tested in Node. Only `render/`, `ui/` and `main.js` use the browser.
 
 Each module starts with a comment saying what it's for, and its data shapes are documented as JSDoc `@typedef`s,
 which PhpStorm understands.
@@ -330,16 +332,70 @@ Extending it
 * **Another tile set.** Add a JSON file next to the others, with its images in `public/images/tiles/<id>/`. To draw
   one in code, copy `scripts/tilesets/starbase/` as a starting point and give it a `tiles:<id>` script. Then import
   the JSON in `main.js`, add it to `TILESET_DATA`, and add its id to `SHIPPED` in `test/support.js` so the tests check
-  it too. Nothing else is tied to particular art.
+  it too. Creatures only spawn in it once they have rules for it (see **Spawn rules** below). Those rules name tiles by
+  id, so if you rename or remove a tile, change any rule that uses it. Nothing else is tied to particular art.
 * **Line of sight.** The fog of war is a plain circle, so the hero sees through walls into the next room. To stop
   that, make `Fog.look()` cast rays from the hero and stop each ray at a wall. A walk map records movement, not
   sight, so the walls will need marking in the tile data. The drawn tile sets can work them out from their floor
   outlines, as they do the walk maps.
 * **Hidden creatures.** `world.fog.isVisible(x, y)` says whether the hero can see a cell now, so the renderer can
   skip creatures out of sight.
-* **Creatures.** The world already keeps a list of `entities`; the hero is just the first. Creatures can use
-  `moveEntity` and the same `WalkGrid` for pathfinding. Their sprites go in `src/data/sprites.json`, and the renderer
-  animates any entity.
+* **Creatures.** Add them to `creatures` in `src/data/creatures.json`:
+
+  ```jsonc
+  { "id": "mummy", "name": "Mummy", "sprite": "Mummy.png",
+    "pools": { "health": 30 },                                // only what differs from the defaults
+    "stats": { "strength": 7, "speed": 3 },
+    "spawn": {
+      "gormenghast": { "tile": "tower-s", "chance": 25 },     // tile set id: where it spawns, and how often in percent
+      "manor": { "tile": "cellar-stairs", "chance": 100 }
+    } }
+  ```
+
+  * `sprite` is the picture's file name. Put a picture of that name, capitals included, in every
+    `public/images/sprites/creatures/<size>/Pallete <number>/` folder: `small` (64 × 64 pixels) and `large`
+    (192 × 192), each with every palette. The folders are spelt "Pallete" on disk; `path` under `sprites` in the JSON
+    is the one place that sets the pattern.
+  * `pools` and `stats` take the same ids as the hero's. A number left out comes from the `defaults` block at the top
+    of the file, or is 0 if it isn't there either. Changing a default changes every creature that doesn't set that
+    number itself.
+  * `palette` picks the picture's colouring, from 1 up to the number of `palettes` set under `sprites`. It's 1 if left
+    out, and only for looks.
+  * For a variant, such as a tougher mummy, add another entry with its own `id`, the same `sprite` and another
+    `palette`. It starts from the defaults, not from the first mummy, so give it its own numbers and spawn rules.
+  * `spawn` is described under **Spawn rules** below.
+
+  The file is checked when the page loads, and a mistake stops the page with an error in the browser console. That
+  includes a spawn rule for a tile set or tile that doesn't exist, and any field the game doesn't know, anywhere
+  in the file. So to give creatures a new kind of field, first add it to `ENTRY_FIELDS` and `define()` in
+  `creatures/creatures.js`, and to `spawnCreature()` if each creature in play needs it. `npm test` also checks that
+  every picture is there.
+* **Spawn rules.** A creature has at most one rule per tile set: the id of a tile in that set's JSON file, and a
+  `chance` from 0 to 100. The chance is rolled for every placement of the tile, mirrored or not. A turned copy, such
+  as Manor House's `cellar-stairs-e`, is a different tile with its own id. At 100 the creature always spawns on its
+  tile; at 0 it never does. It never spawns in a tile set it has no rule for, so to disable a creature altogether, set
+  all its chances to 0 or leave out `spawn`.
+
+  `rollSpawns(dungeon, catalogue, tileset)` in `creatures/spawns.js` returns what spawns where, as a list of
+  `{ creature, row, col }`. The catalogue is the checked contents of `creatures.json`, created once in `main.js`,
+  where it's called `creatures`. The same dungeon and rules always give the same spawns, and changing one creature's
+  rule doesn't move the others. Several creatures can spawn on one tile, and some spawn on tiles the hero can't reach;
+  `dungeon.isReachable(row, col)` can filter those out.
+* **Creatures in play.** `spawnCreature(catalogue, id, overrides)` in `creatures/creatures.js` makes one creature with
+  its own copy of the numbers and full pools. Overrides replace the starting numbers for that creature only, and can
+  set `name`, `palette`, `pools` and `stats`:
+
+  ```js
+  const brute = spawnCreature(catalogue, 'zombie', { name: 'Brute', palette: 3, stats: { strength: 9 } });
+  ```
+
+  To change its numbers afterwards, see **Using the stats** below.
+* **Creatures on the map.** The game doesn't put creatures in the dungeon: nothing calls `rollSpawns` or
+  `spawnCreature` outside the tests, and no creature is drawn, moves or fights. The world does keep a list of
+  `entities`, of which the hero is the only one, and other entities can use `moveEntity` and the same `WalkGrid` for
+  pathfinding. The renderer draws and animates any entity, but `main.js` doesn't load the creatures' pictures;
+  `spritePath()` in `creatures/creatures.js` gives the path of each. Every sprite is scaled to fit one walk cell, so a
+  creature that should look bigger needs a change to `drawEntities` in `render/layers.js`.
 * **Combat and other rules.** Keep them in plain modules alongside `world/`, with no page code, so they can be tested
   like the rest. Use the seeded random number generator for dice rolls so results stay reproducible.
 * **Items.** Add them to `src/data/items.json`:
@@ -355,9 +411,28 @@ Extending it
   * A type no slot takes, like `potion`, can only be carried.
 * **Slots and stats.** Slots are listed in `character/items.js`, with the item types each takes. Each also needs a
   place on the paper doll, a grid area of the same name in `.doll` in `style.css`. Stats and pools are listed in
-  `character/stats.js`, and the sidebar shows whatever is there.
-* **Using the stats.** `statTotals(character)` gives every stat with its bonuses. The character is created once in
-  `main.js` and outlives each dungeon, so combat, speed or carrying limits can read it from there, and drinking a
-  potion can change `character.pools`. Call `sidebar.render()` after changing the character outside the sidebar.
-  All moves of items go through `moveItem()` in `character/character.js`, so rules such as two-handed weapons belong
-  there.
+  `character/stats.js`, for the hero and creatures alike, and the sidebar shows whatever is there. Creatures have 0 of a
+  new one until `creatures.json` gives it a number.
+* **Using the stats.** These calls in `character/stats.js` work on the hero and on a spawned creature alike. Here
+  `brute` is the creature from **Creatures in play**:
+
+  ```js
+  statTotals(brute).strength.total;                                   // with worn items and modifiers counted
+  changePool(brute, 'health', -7);                                    // a hit; returns how much is left
+  addModifier(brute, { id: 'curse', bonuses: { strength: -2 } });     // lasts until it's removed
+  removeModifier(brute, 'curse');
+  setBase(brute, 'speed', 6);                                         // its own value, for good
+  ```
+
+  * `changePool` keeps a pool between 0 and its maximum. Use it for hits, healing, spells and potions.
+  * A modifier's `bonuses` work like an item's. Adding one with an `id` already there replaces it.
+    Every modifier needs `bonuses`, `{}` if it changes no number, and can carry fields of your own, such as how long it
+    lasts, which are kept but do nothing by themselves.
+  * When a worn item, a modifier or `setBase` changes a pool's maximum, what's left in the pool stays as it is, unless
+    it's more than the new maximum: then it drops to that. So a creature at 5 health still has 5 after a modifier worth
+    10 health is added or removed. Taking an item worth 10 health off a hero at 60 of 60 leaves 50 of 50, and putting
+    it back on gives 50 of 60, not 60.
+
+  The hero's character is created once in `main.js` and outlives each dungeon, so combat, speed or carrying limits can
+  read it from there. Call `sidebar.render()` after changing the character outside the sidebar. All moves of items go
+  through `moveItem()` in `character/character.js`, so rules such as two-handed weapons belong there.
