@@ -21,6 +21,7 @@ export const KEY_DIRECTIONS = {
 };
 
 const TYPING_TARGETS = 'input[type=text], input[type=number], select, textarea';
+const CONTROLS = 'button, input';
 
 /**
  * Calls `handler` with a direction whenever a movement key is pressed, except while the user is typing in a field.
@@ -47,5 +48,26 @@ export function onKey(code, handler) {
         if (event.originalEvent.code !== code) return;
         event.preventDefault();
         handler();
+    });
+}
+
+/**
+ * Calls `handler` when Space is pressed, which waits a turn. Holding it down doesn't wait again: with nobody in sight to
+ * watch, rounds would fly by.
+ *
+ * Space also scrolls the page, and presses the button or checkbox that has the focus, which it keeps after a click. So
+ * those are stopped, except for a control the user has gone to with Tab: Space is how to work it from the keyboard.
+ * @param {() => void} handler
+ */
+export function onWaitKey(handler) {
+    let tabbed = false;
+    $(document).on('pointerdown', () => { tabbed = false; });
+    $(document).on('keydown keyup', (event) => {
+        const { code, repeat } = event.originalEvent;
+        if (code === 'Tab') tabbed = true;
+        if (code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey || $(event.target).is(TYPING_TARGETS)) return;
+        if (tabbed && $(event.target).is(CONTROLS)) return;
+        event.preventDefault(); // on keyup too, which is when some browsers press a button
+        if (event.type === 'keydown' && !repeat) handler();
     });
 }

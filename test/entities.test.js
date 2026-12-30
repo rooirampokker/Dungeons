@@ -48,6 +48,20 @@ describe('which entities are seen', () => {
         assert.equal(isSeen(world, rat, true), false);
     });
 
+    it('can be asked about another cell than the one they are on', () => {
+        const { world, rat } = worldWithRat(30);
+        assert.equal(isSeen(world, rat, true, { x: world.hero.x, y: world.hero.y + 1 }), true);
+        assert.equal(isSeen(world, rat, true, { x: rat.x, y: rat.y }), false);
+    });
+
+    it('goes by where they are drawn while they glide', () => {
+        const { world, hero, rat } = worldWithRat(30);
+        const nearby = (entity) => (entity === rat ? { x: hero.x, y: hero.y + 2 } : entity);
+        assert.deepEqual(entitiesToDraw(world, true, nearby), [rat, hero]);
+        rat.y = hero.y + 2;
+        assert.deepEqual(entitiesToDraw(world, true, () => ({ x: hero.x, y: hero.y + 30 })), [hero]);
+    });
+
     it('is drawn with the hero on top', () => {
         const near = worldWithRat(0);
         assert.deepEqual(entitiesToDraw(near.world, true), [near.rat, near.hero]);

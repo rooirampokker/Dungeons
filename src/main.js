@@ -17,9 +17,10 @@ import { loadImages } from './render/images.js';
 import { Renderer } from './render/renderer.js';
 import { createTileset } from './tileset/tileset.js';
 import { readSettings, setUpTileSizes, setUpTilesets, showDebugLegend, showSummary } from './ui/controls.js';
-import { onDirectionKey, onKey } from './ui/keyboard.js';
+import { onDirectionKey, onKey, onWaitKey } from './ui/keyboard.js';
 import { setUpSidebar } from './ui/sidebar.js';
-import { createWorld, moveEntity } from './world/world.js';
+import { endTurn, stepHero } from './world/turns.js';
+import { createWorld } from './world/world.js';
 
 /**
  * Entry point: connects the page's controls to generation, the game world and the renderer.
@@ -68,7 +69,7 @@ $(() => {
             seed: settings.seed,
             rooms: { enabled: settings.rooms },
         });
-        world = createWorld(dungeon, tileset, { sight: settings.sight * tileset.subGrid, creatures });
+        world = createWorld(dungeon, tileset, { sight: settings.sight * tileset.subGrid, creatures, character });
         if (process.env.NODE_ENV !== 'production') {
             window.game = { world, renderer, tileset, character, sidebar, creatures }; // for poking around in the browser console
         }
@@ -114,15 +115,21 @@ $(() => {
         $viewport.trigger('focus'); // so the arrow keys move the hero rather than change the setting
     });
 
+    /** Keys do nothing until everyone has finished moving, nor while a new dungeon isn't on screen yet. */
+    const isHerosTurn = () => world !== null && renderer.scene?.world === world && !renderer.isAnimating();
+
     onDirectionKey((direction) => {
-        if (!world || renderer.isAnimating(world.hero)) return;
-        const from = { x: world.hero.x, y: world.hero.y };
-        if (moveEntity(world, world.hero, direction)) {
-            renderer.animateMove(world.hero, from);
+        if (!isHerosTurn()) return;
+        const moves = stepHero(world, direction);
+        if (moves.length) {
+            renderer.animateMoves(moves);
             renderer.follow(world.hero);
         } else {
             renderer.animateBump(world.hero, direction);
         }
+    });
+    onWaitKey(() => {
+        if (isHerosTurn()) renderer.animateMoves(endTurn(world));
     });
 
     setUpTilesets(tilesets);

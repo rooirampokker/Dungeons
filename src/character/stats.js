@@ -32,7 +32,8 @@ export const STATS = [
     { id: 'strength', label: 'Strength', description: 'Hits harder in close combat and carries more.' },
     { id: 'dexterity', label: 'Dexterity', description: 'Hits more often, and with ranged weapons.' },
     { id: 'intelligence', label: 'Intelligence', description: 'Casts stronger spells.' },
-    { id: 'speed', label: 'Speed', description: 'Acts sooner and more often.' },
+    { id: 'speed', label: 'Speed', description: 'How many steps to take in a turn.' },
+    { id: 'initiative', label: 'Initiative', description: 'Creatures with more of it act first, once the hero has moved.' },
     { id: 'armour', label: 'Armour', description: 'Turns blows aside.' },
 ];
 
